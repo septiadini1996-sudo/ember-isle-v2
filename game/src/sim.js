@@ -560,13 +560,25 @@ export function stepGame(state, input, dt) {
   if (state.phase === 'day' && state.phaseT >= CLOCK.daySeconds) startNight(state);
   else if (state.phase === 'night' && state.phaseT >= CLOCK.nightSeconds) startDay(state);
 
-  // Movement: turn with A/D or mouse, move with W/S, strafe with Q/E? No — Q
-  // eats a berry. A/D turn, W/S move, Shift sprint.
-  const turn = (input.turn || 0) + (input.left ? 1 : 0) * PLAYER.turnSpeed * dt - (input.right ? 1 : 0) * PLAYER.turnSpeed * dt;
-  p.angle += turn;
+  // Movement. Two control schemes feed the same body:
+  // - Human play is 2.5D screen-relative: input.moveX/moveZ carry a
+  //   world-space direction (W = up-screen = north), and the castaway turns
+  //   to face the way they walk. The camera never rotates (see render.js),
+  //   so the world reads as a layered diorama on a 2D plane.
+  // - The autopilot (dossier shots) drives by facing: input.turn rotates,
+  //   input.forward/back move along the facing. Its path is unchanged, so
+  //   the scripted playthroughs stay deterministic.
   let mx = 0, mz = 0;
-  if (input.forward) { mx += Math.sin(p.angle); mz += Math.cos(p.angle); }
-  if (input.back) { mx -= Math.sin(p.angle); mz -= Math.cos(p.angle); }
+  if (input.moveX !== undefined || input.moveZ !== undefined) {
+    mx = input.moveX || 0;
+    mz = input.moveZ || 0;
+    if (mx !== 0 || mz !== 0) p.angle = Math.atan2(mx, mz);
+  } else {
+    const turn = (input.turn || 0) + (input.left ? 1 : 0) * PLAYER.turnSpeed * dt - (input.right ? 1 : 0) * PLAYER.turnSpeed * dt;
+    p.angle += turn;
+    if (input.forward) { mx += Math.sin(p.angle); mz += Math.cos(p.angle); }
+    if (input.back) { mx -= Math.sin(p.angle); mz -= Math.cos(p.angle); }
+  }
   const moving = mx !== 0 || mz !== 0;
   p.moving = moving;
   const sprinting = moving && input.sprint && p.stamina > 1;

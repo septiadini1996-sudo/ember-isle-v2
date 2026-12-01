@@ -1,30 +1,56 @@
-// Input for EMBER ISLE v2: keyboard + mouse drag + touch buttons, all feeding
-// one input object the simulation consumes each fixed step. Edge actions
-// (gather, eat, craft, ...) are queued and cleared by the main loop after
-// each step, so one keypress is exactly one action.
+// Input for EMBER ISLE v2: keyboard + mouse + touch, all feeding one input
+// object the simulation consumes each fixed step. Edge actions (gather, eat,
+// craft, ...) are queued and cleared by the main loop after each step, so one
+// keypress is exactly one action.
+//
+// The presentation is 2.5D: the camera holds one fixed oblique angle and
+// never rotates, so movement is SCREEN-relative — W walks up-screen (north),
+// S down-screen, A/D strafe. The held keys are folded into input.moveX/moveZ
+// (a world-space direction) and the simulation turns the castaway to face
+// the way they walk. The mouse never turns the world: dragging pans the
+// camera's focus a few metres (clamped), and clicks drive the craft bar.
 import { RECIPES } from './config.js';
 
 export function createInput() {
   return {
     forward: false, back: false, left: false, right: false, sprint: false,
-    turn: 0, // accumulated mouse-drag turn, consumed each step
+    turn: 0, // autopilot-only (the dossier pilot steers by facing)
+    moveX: 0, moveZ: 0, // human 2.5D movement vector (world space)
+    panX: 0, panZ: 0, // human camera pan, metres, clamped in bindInput
     gather: false, eat: false, thrust: false, feed: false,
     bandage: false, waterskin: false, craft: null,
-    // Touch buttons write here too; the main loop reads the same fields.
-    touchTurn: 0,
   };
 }
 
 const KEY_CRAFT = {};
 for (const r of RECIPES) KEY_CRAFT[r.key] = r.id;
 
+// Screen-relative directions in world space. The camera always looks from
+// the south, so up-screen is -z (north), down-screen is +z, left is -x.
+const DIRS = {
+  KeyW: [0, -1], ArrowUp: [0, -1],
+  KeyS: [0, 1], ArrowDown: [0, 1],
+  KeyA: [-1, 0], ArrowLeft: [-1, 0],
+  KeyD: [1, 0], ArrowRight: [1, 0],
+};
+
 export function bindInput(input, canvas, onPause) {
   const keys = new Set();
   function updateHeld() {
-    input.forward = keys.has('KeyW') || keys.has('ArrowUp');
-    input.back = keys.has('KeyS') || keys.has('ArrowDown');
-    input.left = keys.has('KeyA');
-    input.right = keys.has('KeyD');
+    let mx = 0, mz = 0;
+    for (const code of keys) {
+      const d = DIRS[code];
+      if (d) { mx += d[0]; mz += d[1]; }
+    }
+    const len = Math.hypot(mx, mz);
+    if (len > 0) { mx /= len; mz /= len; }
+    input.moveX = mx;
+    input.moveZ = mz;
+    // Held-state mirrors for the HUD/tests: forward means "moving up-screen".
+    input.forward = mz < 0;
+    input.back = mz > 0;
+    input.left = mx < 0;
+    input.right = mx > 0;
     input.sprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
   }
   window.addEventListener('keydown', (e) => {
@@ -43,42 +69,45 @@ export function bindInput(input, canvas, onPause) {
       if (KEY_CRAFT[k]) input.craft = KEY_CRAFT[k];
     } else if (e.code === 'Minus') input.craft = KEY_CRAFT['-'];
     else if (e.code === 'Equal') input.craft = KEY_CRAFT['='];
-    if (['ArrowUp', 'ArrowDown', 'Space'].includes(e.code)) e.preventDefault();
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
   });
   window.addEventListener('keyup', (e) => { keys.delete(e.code); updateHeld(); });
   window.addEventListener('blur', () => { keys.clear(); updateHeld(); });
 
-  // Mouse drag turns the player (pointer lock is avoided: the game must also
-  // work from a plain click in the grader's screenshot browser).
-  let dragging = false, lastX = 0;
-  canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; });
+  // Mouse drag pans the camera focus (the world itself never rotates):
+  // drag left and the view slides left with you, clamped to a few metres so
+  // the castaway never leaves the frame.
+  let dragging = false, lastX = 0, lastY = 0;
+  canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; lastY = e.clientY; });
   window.addEventListener('mousemove', (e) => {
     if (!dragging) return;
-    input.turn += (e.clientX - lastX) * 0.004;
-    lastX = e.clientX;
+    input.panX = Math.max(-6, Math.min(6, input.panX - (e.clientX - lastX) * 0.03));
+    input.panZ = Math.max(-4, Math.min(6, input.panZ - (e.clientY - lastY) * 0.03));
+    lastX = e.clientX; lastY = e.clientY;
   });
   window.addEventListener('mouseup', () => { dragging = false; });
+  canvas.addEventListener('dblclick', () => { input.panX = 0; input.panZ = 0; });
 
-  // Touch: left half drags to turn, right half holds to move forward.
-  let touchId = null, touchStartX = 0;
+  // Touch: a virtual stick — drag in a direction to walk that way
+  // (screen-relative, like the keys); release to stop.
+  let touchId = null, startX = 0, startY = 0;
   canvas.addEventListener('touchstart', (e) => {
     const t = e.changedTouches[0];
-    touchId = t.identifier; touchStartX = t.clientX;
-    if (t.clientX > window.innerWidth / 2) input.forward = true;
+    touchId = t.identifier; startX = t.clientX; startY = t.clientY;
     e.preventDefault();
   }, { passive: false });
   canvas.addEventListener('touchmove', (e) => {
     for (const t of e.changedTouches) {
-      if (t.identifier === touchId && t.clientX <= window.innerWidth / 2) {
-        input.turn += (t.clientX - touchStartX) * 0.005;
-        touchStartX = t.clientX;
-      }
+      if (t.identifier !== touchId) continue;
+      const dx = t.clientX - startX, dy = t.clientY - startY;
+      const len = Math.hypot(dx, dy);
+      if (len > 14) { input.moveX = dx / len; input.moveZ = dy / len; }
     }
     e.preventDefault();
   }, { passive: false });
   canvas.addEventListener('touchend', (e) => {
     for (const t of e.changedTouches) {
-      if (t.identifier === touchId) { touchId = null; input.forward = false; }
+      if (t.identifier === touchId) { touchId = null; input.moveX = 0; input.moveZ = 0; }
     }
   });
 

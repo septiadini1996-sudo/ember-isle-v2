@@ -43,7 +43,7 @@ async function boot() {
     return;
   }
 
-  // Play mode.
+  // Play mode (2.5D: a fixed oblique camera that follows by translation).
   const state = createGame(7);
   renderer.buildStatic(state.world);
   window.__game = state;
@@ -51,7 +51,7 @@ async function boot() {
   let last = performance.now();
   let acc = 0;
   const STEP = 1 / 60;
-  const cam = { dist: 11, height: 6.5 };
+  const cam = { dist: 13.5, height: 11, panX: 0, panZ: 0 };
 
   function frame(now) {
     requestAnimationFrame(frame);
@@ -68,6 +68,8 @@ async function boot() {
       acc -= STEP;
       if (state.dead || state.rescued) break;
     }
+    cam.panX = input.panX || 0;
+    cam.panZ = input.panZ || 0;
     renderer.render(state, cam);
     updateHUD(state, renderer);
     status.textContent = `Day ${state.day}, ${clockString(state)}, score ${state.score}` +

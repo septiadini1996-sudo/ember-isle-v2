@@ -366,10 +366,15 @@ export class Renderer {
       eye = cam.eye;
       center = cam.target;
     } else {
-      const dist = cam.dist ?? 11, height = cam.height ?? 6.5;
-      const fx = Math.sin(p.angle), fz = Math.cos(p.angle);
-      eye = [px - fx * dist, py + height, pz - fz * dist];
-      center = [px + fx * 3.5, py + 1.2, pz + fz * 3.5];
+      // 2.5D play camera: one fixed oblique angle from the south, always.
+      // It follows the castaway by TRANSLATION only — it never rotates, so
+      // the island reads as a layered diorama on a 2D plane and up-screen is
+      // always north. The mouse pan slides the focus a few metres (also a
+      // pure translation), never an orbit.
+      const dist = cam.dist ?? 15, height = cam.height ?? 12;
+      const panX = cam.panX ?? 0, panZ = cam.panZ ?? 0;
+      eye = [px + panX, py + height, pz + dist + panZ];
+      center = [px + panX, py + 0.8, pz - 2.5 + panZ];
     }
     const view = mat4LookAt(eye, center, [0, 1, 0]);
     const proj = mat4Perspective(1.05, canvas.width / canvas.height, 0.1, 500);
