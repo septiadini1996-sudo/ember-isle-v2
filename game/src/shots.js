@@ -343,7 +343,14 @@ export function makeShot(name) {
     state.toast = '';
     // Wide target: the frame holds both the beacon smoke and the ship
     // closing in from the south-east.
-    return { state, cam: { eye: [7, 9, 48], target: [12, 3, 25] }, overlay: 'final' };
+    // Frame-4 staging fix (1 Dec): the old camera aimed at x=12, so the
+    // ship (x≈28.6) sat half-cropped at the right edge and the camp read
+    // tiny across an empty pink sea field. The axis now runs from above
+    // the camp toward the ship, so the camp reads large at the left below
+    // the mission panel while the ship — hull, sail and mast tip — sits
+    // fully inside the frame at the right, with the dawn sky filling the
+    // top of the visible band instead of empty sea.
+    return { state, cam: { eye: [12, 10, 50], target: [16, 5, 24] }, overlay: 'final' };
   }
   throw new Error(`unknown shot: ${name}`);
 }
